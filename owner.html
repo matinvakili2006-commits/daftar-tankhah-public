@@ -4,6 +4,10 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#14532d">
+<meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
+<meta http-equiv="Pragma" content="no-cache">
+<meta http-equiv="Expires" content="0">
+<link rel="manifest" href="./manifest.webmanifest?v=20261208-m2">
 <title>گزارش تنخواه - مشاهده صاحب‌کار</title>
 <style>
 :root{--green:#166534;--green2:#14532d;--bg:#f3f6f3;--card:#fff;--text:#17251b;--muted:#64736a;--line:#e2e9e3;--red:#b42318;--blue:#175cd3}
@@ -25,6 +29,8 @@ th,td{padding:10px 8px;border-bottom:1px solid var(--line);text-align:right;whit
 th{background:#eef4ef;font-weight:700}tr:last-child td{border-bottom:0}
 .incomeText{color:#175cd3}.expenseText{color:#b42318}.empty{text-align:center;color:var(--muted);padding:22px 4px;font-size:14px}
 footer{text-align:center;color:var(--muted);font-size:11px;margin:20px 0;line-height:1.8}
+.owner-actions{display:grid;grid-template-columns:1fr 1fr;gap:9px;margin-top:12px}.owner-actions button{width:100%}
+@media(max-width:390px){.owner-actions{grid-template-columns:1fr}}
 @media(min-width:650px){main{padding-left:22px;padding-right:22px}.summary{grid-template-columns:1fr 1fr 1fr}.stat.balance{grid-column:auto}.stat strong{font-size:18px}}
 </style>
 </head>
@@ -43,6 +49,15 @@ footer{text-align:center;color:var(--muted);font-size:11px;margin:20px 0;line-he
   <div class="muted" id="openingBalance">مانده اولیه: —</div>
   <div class="muted" id="lastUpdated" style="margin-top:7px">آخرین به‌روزرسانی: —</div>
   <button id="refreshBtn" style="margin-top:12px">به‌روزرسانی اطلاعات</button>
+</section>
+<section class="panel">
+  <h2>چاپ و خروجی اکسل</h2>
+  <div class="muted">گزارش کامل شامل خلاصه مالی، تراکنش‌ها، پرداختنی‌ها و دریافتنی‌هاست. چاپ در پیش‌نمایش جداگانه باز می‌شود.</div>
+  <div class="owner-actions">
+    <button id="ownerExcelBtn" disabled>دریافت فایل اکسل</button>
+    <button id="ownerPrintBtn" disabled>پیش‌نمایش چاپ / ذخیره PDF</button>
+  </div>
+  <div class="muted" id="ownerExportStatus" role="status" style="margin-top:9px">گزارش‌گیری موبایل و دسکتاپ · نسخه M2</div>
 </section>
 <section class="panel">
   <h2>حساب‌های پرداختنی و دریافتنی</h2>
@@ -73,6 +88,88 @@ function escapeHtml(value) {
     '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
   })[char]);
 }
+let ownerReportData = null;
+
+function xmlEscape(value) {
+  return String(value ?? '').replace(/[&<>"']/g, char => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&apos;'
+  })[char]);
+}
+function columnName(index) {
+  let name = ''; let number = index + 1;
+  while (number > 0) { const remainder = (number - 1) % 26; name = String.fromCharCode(65 + remainder) + name; number = Math.floor((number - 1) / 26); }
+  return name;
+}
+function crc32(bytes) {
+  let crc = 0xffffffff;
+  for (let i = 0; i < bytes.length; i++) { crc ^= bytes[i]; for (let bit = 0; bit < 8; bit++) crc = (crc >>> 1) ^ ((crc & 1) ? 0xedb88320 : 0); }
+  return (crc ^ 0xffffffff) >>> 0;
+}
+function concatenateBytes(parts) {
+  const total = parts.reduce((length, part) => length + part.length, 0); const result = new Uint8Array(total); let offset = 0;
+  for (const part of parts) { result.set(part, offset); offset += part.length; } return result;
+}
+function createStoredZip(files) {
+  const encoder = new TextEncoder(), localParts = [], centralParts = []; let localOffset = 0; const dosDate = (1 << 5) | 1;
+  for (const file of files) {
+    const name = encoder.encode(file.name), data = encoder.encode(file.content), checksum = crc32(data);
+    const localHeader = new Uint8Array(30 + name.length), localView = new DataView(localHeader.buffer);
+    localView.setUint32(0,0x04034b50,true); localView.setUint16(4,20,true); localView.setUint16(6,0x0800,true); localView.setUint16(8,0,true); localView.setUint16(10,0,true); localView.setUint16(12,dosDate,true); localView.setUint32(14,checksum,true); localView.setUint32(18,data.length,true); localView.setUint32(22,data.length,true); localView.setUint16(26,name.length,true); localView.setUint16(28,0,true); localHeader.set(name,30); localParts.push(localHeader,data);
+    const centralHeader = new Uint8Array(46 + name.length), view = new DataView(centralHeader.buffer);
+    view.setUint32(0,0x02014b50,true); view.setUint16(4,20,true); view.setUint16(6,20,true); view.setUint16(8,0x0800,true); view.setUint16(10,0,true); view.setUint16(12,0,true); view.setUint16(14,dosDate,true); view.setUint32(16,checksum,true); view.setUint32(20,data.length,true); view.setUint32(24,data.length,true); view.setUint16(28,name.length,true); view.setUint16(30,0,true); view.setUint16(32,0,true); view.setUint16(34,0,true); view.setUint16(36,0,true); view.setUint32(38,0,true); view.setUint32(42,localOffset,true); centralHeader.set(name,46); centralParts.push(centralHeader); localOffset += localHeader.length + data.length;
+  }
+  const directory = concatenateBytes(centralParts), end = new Uint8Array(22), view = new DataView(end.buffer);
+  view.setUint32(0,0x06054b50,true); view.setUint16(4,0,true); view.setUint16(6,0,true); view.setUint16(8,files.length,true); view.setUint16(10,files.length,true); view.setUint32(12,directory.length,true); view.setUint32(16,localOffset,true); view.setUint16(20,0,true);
+  return concatenateBytes([...localParts,directory,end]);
+}
+function createExcelWorkbook(sheets) {
+  const sheetXml = sheets.map(sheet => {
+    const rows = sheet.rows || [], maxColumns = Math.max(1, ...rows.map(row => row.length)), lastColumn = columnName(maxColumns - 1);
+    const sheetRows = rows.map((row, rowIndex) => {
+      const rowNumber = rowIndex + 1;
+      const cells = row.map((cell, columnIndex) => {
+        if (cell === null || cell === undefined) return '';
+        const value = typeof cell === 'object' && Object.prototype.hasOwnProperty.call(cell,'v') ? cell.v : cell;
+        if (value === '' || value === null || value === undefined) return '';
+        const style = typeof cell === 'object' && Number.isInteger(cell.s) ? ` s="${cell.s}"` : '';
+        const ref = `${columnName(columnIndex)}${rowNumber}`;
+        if (typeof value === 'number' && Number.isFinite(value)) return `<c r="${ref}"${style} t="n"><v>${value}</v></c>`;
+        return `<c r="${ref}"${style} t="inlineStr"><is><t xml:space="preserve">${xmlEscape(String(value).replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g,''))}</t></is></c>`;
+      }).join('');
+      return `<row r="${rowNumber}"${rowIndex===0?' ht="34" customHeight="1"':''}>${cells}</row>`;
+    }).join('');
+    const cols = (sheet.widths || Array(maxColumns).fill(18)).map((w,i)=>`<col min="${i+1}" max="${i+1}" width="${Math.max(8,Math.min(60,Number(w)||18))}" customWidth="1"/>`).join('');
+    const merges = sheet.merges?.length ? `<mergeCells count="${sheet.merges.length}">${sheet.merges.map(ref=>`<mergeCell ref="${ref}"/>`).join('')}</mergeCells>` : '';
+    const views = `<sheetViews><sheetView showGridLines="0" rightToLeft="1" workbookViewId="0"/></sheetViews>`;
+    const filter = sheet.headerRow && rows.length > sheet.headerRow ? `<autoFilter ref="A${sheet.headerRow}:${lastColumn}${rows.length}"/>` : '';
+    return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><dimension ref="A1:${lastColumn}${Math.max(1,rows.length)}"/>${views}<sheetFormatPr defaultRowHeight="22"/><cols>${cols}</cols><sheetData>${sheetRows}</sheetData>${filter}${merges}<pageMargins left="0.25" right="0.25" top="0.45" bottom="0.45" header="0.2" footer="0.2"/><pageSetup paperSize="9" orientation="landscape" fitToWidth="1" fitToHeight="0"/></worksheet>`;
+  });
+  const overrides = sheetXml.map((_,i)=>`<Override PartName="/xl/worksheets/sheet${i+1}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`).join('');
+  const entries = sheets.map((sheet,i)=>`<sheet name="${xmlEscape(sheet.name)}" sheetId="${i+1}" r:id="rId${i+1}"/>`).join('');
+  const relationships = sheets.map((_,i)=>`<Relationship Id="rId${i+1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet${i+1}.xml"/>`).join('');
+  const styleId = `rId${sheets.length+1}`;
+  const types = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>${overrides}<Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/></Types>`;
+  const root = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>`;
+  const workbook = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><bookViews><workbookView activeTab="0"/></bookViews><sheets>${entries}</sheets><calcPr calcId="191029" fullCalcOnLoad="1" forceFullCalc="1"/></workbook>`;
+  const rels = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${relationships}<Relationship Id="${styleId}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>`;
+  const styles = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><numFmts count="1"><numFmt numFmtId="164" formatCode="#,##0;[Red](#,##0)"/></numFmts><fonts count="4"><font><sz val="11"/><name val="Tahoma"/><family val="2"/></font><font><b/><sz val="16"/><color rgb="FFFFFFFF"/><name val="Tahoma"/><family val="2"/></font><font><b/><sz val="11"/><name val="Tahoma"/><family val="2"/></font><font><b/><sz val="11"/><color rgb="FFFFFFFF"/><name val="Tahoma"/><family val="2"/></font></fonts><fills count="4"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FFEAF1EA"/><bgColor indexed="64"/></patternFill></fill><fill><patternFill patternType="solid"><fgColor rgb="FF14532D"/><bgColor indexed="64"/></patternFill></fill></fills><borders count="2"><border><left/><right/><top/><bottom/><diagonal/></border><border><left style="thin"><color rgb="FFB9C7BB"/></left><right style="thin"><color rgb="FFB9C7BB"/></right><top style="thin"><color rgb="FFB9C7BB"/></top><bottom style="thin"><color rgb="FFB9C7BB"/></bottom><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="7"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="3" borderId="1" xfId="0" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center" wrapText="1"/></xf><xf numFmtId="0" fontId="2" fillId="2" borderId="1" xfId="0" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="right" vertical="center" wrapText="1"/></xf><xf numFmtId="164" fontId="2" fillId="0" borderId="1" xfId="0" applyNumberFormat="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf><xf numFmtId="0" fontId="3" fillId="3" borderId="1" xfId="0" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center" wrapText="1"/></xf><xf numFmtId="0" fontId="0" fillId="0" borderId="1" xfId="0" applyBorder="1" applyAlignment="1"><alignment horizontal="right" vertical="center" wrapText="1"/></xf><xf numFmtId="164" fontId="0" fillId="0" borderId="1" xfId="0" applyNumberFormat="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>`;
+  const files=[{name:'[Content_Types].xml',content:types},{name:'_rels/.rels',content:root},{name:'xl/workbook.xml',content:workbook},{name:'xl/_rels/workbook.xml.rels',content:rels},{name:'xl/styles.xml',content:styles},...sheetXml.map((content,i)=>({name:`xl/worksheets/sheet${i+1}.xml`,content}))];
+  return new Blob([createStoredZip(files)],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'});
+}
+async function deliverOwnerExcel(filename, blob) {
+  let file = null;
+  try { file = new File([blob], filename, {type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}); } catch {}
+  const status = $('ownerExportStatus');
+  const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  if (isIOS && file && navigator.share && navigator.canShare && navigator.canShare({files:[file]})) {
+    try { await navigator.share({title:'گزارش اکسل دفتر تنخواه',files:[file]}); status.textContent='فایل اکسل برای ذخیره یا ارسال آماده شد.'; return; }
+    catch(error) { if(error && error.name==='AbortError') return; }
+  }
+  const url=URL.createObjectURL(blob), link=document.createElement('a'); link.href=url; link.download=filename; link.rel='noopener'; link.style.display='none'; if(isIOS) link.target='_blank'; document.body.appendChild(link); link.click(); link.remove();
+  status.textContent=isIOS?'فایل اکسل باز می‌شود؛ از گزینه اشتراک‌گذاری، Save to Files را انتخاب کنید.':'فایل اکسل آماده دریافت است؛ پوشه دانلودهای دستگاه را بررسی کنید.';
+  setTimeout(()=>URL.revokeObjectURL(url),60000);
+}
+
 function parseLedgerMeta(rawNotes) {
   const raw = String(rawNotes || '');
   if (!raw.startsWith(LEDGER_META_PREFIX)) return null;
@@ -121,6 +218,9 @@ async function loadReport() {
     const ledgerRows = rows.map(row => ({ row, meta: parseLedgerMeta(row.notes) })).filter(item => item.meta);
     const cashRows = rows.filter(row => !parseLedgerMeta(row.notes));
     const opening = Math.max(0, Number(result.opening_balance) || 0);
+    ownerReportData = { cashRows, ledgerRows, opening, createdAt: new Date() };
+    $('ownerExcelBtn').disabled = false;
+    $('ownerPrintBtn').disabled = false;
     const income = cashRows.filter(row => row.type === 'income').reduce((s, row) => s + Number(row.amount || 0), 0);
     const expense = cashRows.filter(row => row.type === 'expense').reduce((s, row) => s + Number(row.amount || 0), 0);
     const payable = ledgerRows.filter(item => item.meta.ledgerType === 'payable').reduce((s, item) => s + Math.max(0, Number(item.row.amount || 0) - item.meta.settledAmount), 0);
@@ -154,8 +254,67 @@ async function loadReport() {
     $('refreshBtn').disabled = false;
   }
 }
+function ownerLedgerSummary(type) {
+  const rows = (ownerReportData?.ledgerRows || []).filter(item => item.meta.ledgerType === type);
+  const total = rows.reduce((sum,item)=>sum+Number(item.row.amount||0),0);
+  const settled = rows.reduce((sum,item)=>sum+Number(item.meta.settledAmount||0),0);
+  return { rows, total, settled, remaining: Math.max(0,total-settled) };
+}
+function ownerExcelLedgerSheet(type, title) {
+  const summary = ownerLedgerSummary(type);
+  const sorted = summary.rows.slice().sort((a,b)=>String(a.row.transaction_date).localeCompare(String(b.row.transaction_date)));
+  const rows = [
+    [{v:title,s:1}], [{v:`تاریخ تهیه گزارش: ${new Intl.DateTimeFormat('fa-IR').format(ownerReportData.createdAt)} | تعداد موارد: ${sorted.length}`,s:2}], [],
+    [{v:'مبلغ کل (تومان)',s:2},{v:summary.total,s:3},{v:'تسویه‌شده (تومان)',s:2},{v:summary.settled,s:3},{v:'مانده باز (تومان)',s:2},{v:summary.remaining,s:3}], [],
+    ['ردیف','تاریخ ثبت','سررسید','شخص / شرکت','شرح','مبلغ کل (تومان)','تسویه‌شده (تومان)','مانده (تومان)','وضعیت','توضیحات'].map(v=>({v,s:4})),
+    ...sorted.map(({row,meta},i)=>{const remaining=Math.max(0,Number(row.amount||0)-meta.settledAmount);return [{v:i+1,s:5},{v:displayDate(row.transaction_date),s:5},{v:meta.dueDate?meta.dueDate:'—',s:5},{v:meta.party,s:5},{v:row.description||'',s:5},{v:Number(row.amount||0),s:6},{v:Number(meta.settledAmount||0),s:6},{v:remaining,s:6},{v:remaining===0?'تسویه کامل':'دارای مانده',s:5},{v:meta.note||'',s:5}];})
+  ];
+  return {name:type==='payable'?'پرداختنی‌ها':'دریافتنی‌ها',rows,widths:[8,15,15,24,30,18,20,18,15,34],merges:['A1:J1','A2:J2'],headerRow:6};
+}
+async function exportOwnerExcel() {
+  if (!ownerReportData) return;
+  const {cashRows,opening}=ownerReportData;
+  const sorted=cashRows.slice().sort((a,b)=>String(a.transaction_date).localeCompare(String(b.transaction_date))||Number(a.id)-Number(b.id));
+  const income=sorted.filter(row=>row.type==='income').reduce((s,row)=>s+Number(row.amount||0),0);
+  const expense=sorted.filter(row=>row.type==='expense').reduce((s,row)=>s+Number(row.amount||0),0);
+  const payable=ownerLedgerSummary('payable'), receivable=ownerLedgerSummary('receivable');
+  const dateLabel=new Intl.DateTimeFormat('fa-IR').format(ownerReportData.createdAt);
+  const summary={name:'خلاصه گزارش',rows:[
+    [{v:'گزارش جامع دفتر تنخواه',s:1}],[{v:`تاریخ تهیه: ${dateLabel} | مبالغ به تومان است`,s:2}],[],
+    ['شاخص مالی','مبلغ (تومان)'].map(v=>({v,s:4})),
+    [{v:'مانده اولیه',s:5},{v:opening,s:6}],[{v:'جمع دریافتی‌ها',s:5},{v:income,s:6}],[{v:'جمع هزینه‌ها',s:5},{v:expense,s:6}],[{v:'مانده فعلی',s:5},{v:opening+income-expense,s:6}],[{v:'مانده پرداختنی',s:5},{v:payable.remaining,s:6}],[{v:'مانده دریافتنی',s:5},{v:receivable.remaining,s:6}]
+  ],widths:[30,25],merges:['A1:B1','A2:B2']};
+  const transactionSheet={name:'تراکنش‌ها',rows:[[{v:'ریز تراکنش‌های دفتر تنخواه',s:1}],[{v:`تعداد: ${sorted.length} | تاریخ تهیه: ${dateLabel} | مبالغ به تومان است`,s:2}],[],
+    [{v:'جمع دریافتی',s:2},{v:income,s:3},{v:'جمع هزینه',s:2},{v:expense,s:3},{v:'خالص',s:2},{v:income-expense,s:3}],[],
+    ['ردیف','تاریخ','نوع','شرح','دریافتی (تومان)','هزینه (تومان)','توضیحات'].map(v=>({v,s:4})),
+    ...sorted.map((row,i)=>[{v:i+1,s:5},{v:displayDate(row.transaction_date),s:5},{v:row.type==='income'?'دریافت':'هزینه',s:5},{v:row.description||'',s:5},row.type==='income'?{v:Number(row.amount||0),s:6}:null,row.type==='expense'?{v:Number(row.amount||0),s:6}:null,{v:row.notes||'',s:5}])
+  ],widths:[8,15,14,34,20,20,40],merges:['A1:G1','A2:G2'],headerRow:6};
+  const blob=createExcelWorkbook([summary,transactionSheet,ownerExcelLedgerSheet('payable','گزارش حساب‌های پرداختنی'),ownerExcelLedgerSheet('receivable','گزارش حساب‌های دریافتنی')]);
+  await deliverOwnerExcel(`gozaresh-sahibkar-${new Date().toISOString().slice(0,10)}.xlsx`,blob);
+}
+function ownerPrintPage(title, subtitle, summaryHtml, tableHtml) {
+  return `<section class="print-page"><h1>${title}</h1><div class="print-sub">${subtitle}</div>${summaryHtml||''}${tableHtml||''}<div class="signatures"><div>تهیه‌کننده گزارش<br><br>نام و امضا</div><div>تحویل‌گیرنده<br><br>نام و امضا</div><div>تأیید صاحب‌کار<br><br>امضا و تاریخ</div></div></section>`;
+}
+function openOwnerPrintPreview() {
+  if (!ownerReportData) return;
+  const {cashRows,opening,createdAt}=ownerReportData;
+  const dateLabel=new Intl.DateTimeFormat('fa-IR',{dateStyle:'long'}).format(createdAt);
+  const income=cashRows.filter(r=>r.type==='income').reduce((s,r)=>s+Number(r.amount||0),0);
+  const expense=cashRows.filter(r=>r.type==='expense').reduce((s,r)=>s+Number(r.amount||0),0);
+  const cashTable=`<h2>ریز دریافت‌ها و هزینه‌ها</h2><table><thead><tr><th>ردیف</th><th>تاریخ</th><th>نوع</th><th>شرح</th><th>دریافتی</th><th>هزینه</th><th>توضیحات</th></tr></thead><tbody>${cashRows.slice().sort((a,b)=>String(a.transaction_date).localeCompare(String(b.transaction_date))).map((r,i)=>`<tr><td>${i+1}</td><td>${displayDate(r.transaction_date)}</td><td>${r.type==='income'?'دریافت':'هزینه'}</td><td>${escapeHtml(r.description)}</td><td>${r.type==='income'?money(r.amount):'—'}</td><td>${r.type==='expense'?money(r.amount):'—'}</td><td>${escapeHtml(r.notes||'—')}</td></tr>`).join('')||'<tr><td colspan="7">تراکنشی ثبت نشده است.</td></tr>'}</tbody></table>`;
+  const cashSummary=`<div class="print-summary"><div>مانده اولیه<b>${money(opening)}</b></div><div>جمع دریافتی<b>${money(income)}</b></div><div>جمع هزینه<b>${money(expense)}</b></div><div>مانده فعلی<b>${money(opening+income-expense)}</b></div></div>`;
+  const makeLedgerPrint=(type,title)=>{const s=ownerLedgerSummary(type);const rows=s.rows.map(({row,meta},i)=>{const remaining=Math.max(0,Number(row.amount||0)-meta.settledAmount);return `<tr><td>${i+1}</td><td>${displayDate(row.transaction_date)}</td><td>${escapeHtml(meta.dueDate||'—')}</td><td>${escapeHtml(meta.party)}</td><td>${escapeHtml(row.description||'')}</td><td>${money(row.amount)}</td><td>${money(meta.settledAmount)}</td><td>${money(remaining)}</td><td>${remaining===0?'تسویه کامل':'دارای مانده'}</td><td>${escapeHtml(meta.note||'—')}</td></tr>`;}).join('');const sumHtml=`<div class="print-summary"><div>تعداد موارد<b>${s.rows.length}</b></div><div>مبلغ کل<b>${money(s.total)}</b></div><div>تسویه‌شده<b>${money(s.settled)}</b></div><div>مانده باز<b>${money(s.remaining)}</b></div></div>`;const table=`<table><thead><tr><th>ردیف</th><th>تاریخ</th><th>سررسید</th><th>شخص / شرکت</th><th>شرح</th><th>مبلغ کل</th><th>تسویه‌شده</th><th>مانده</th><th>وضعیت</th><th>توضیحات</th></tr></thead><tbody>${rows||'<tr><td colspan="10">موردی ثبت نشده است.</td></tr>'}</tbody></table>`;return ownerPrintPage(title,`تاریخ تهیه گزارش: ${dateLabel}`,sumHtml,table);};
+  const pages=ownerPrintPage('گزارش مالی دفتر تنخواه',`تاریخ تهیه گزارش: ${dateLabel}`,cashSummary,cashTable)+makeLedgerPrint('payable','گزارش حساب‌های پرداختنی')+makeLedgerPrint('receivable','گزارش حساب‌های دریافتنی');
+  const w=window.open('','_blank');
+  if(!w){alert('مرورگر اجازه باز کردن پیش‌نمایش را نداد. پنجره‌های بازشو را برای این سایت مجاز کنید.');return;}
+  const css=`@page{size:A4 landscape;margin:10mm}*{box-sizing:border-box}body{margin:0;color:#111;font-family:Tahoma,Arial,sans-serif;direction:rtl}.toolbar{position:sticky;top:0;background:#f3f4f6;padding:10px;text-align:center}.toolbar button{max-width:260px;background:#14532d;color:#fff}.print-page{width:100%;padding:4mm 0;page-break-after:always;break-after:page}.print-page:last-child{page-break-after:auto;break-after:auto}h1{text-align:center;font-size:18px;border-bottom:2px solid #444;padding-bottom:7px}h2{font-size:12px;margin:12px 0 6px}.print-sub{text-align:center;font-size:9px;margin:7px 0 10px}table{width:100%;border-collapse:collapse;font-size:8px}th,td{border:1px solid #555;padding:5px;text-align:right;white-space:normal;overflow-wrap:anywhere}th{background:#e8e8e8!important;print-color-adjust:exact;-webkit-print-color-adjust:exact}.print-summary{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin:9px 0}.print-summary div{border:1px solid #777;padding:6px;font-size:9px}.print-summary b{display:block;margin-top:4px}.signatures{display:flex;justify-content:space-between;gap:15px;margin-top:28px;font-size:9px}.signatures div{width:30%;border-top:1px solid #555;text-align:center;padding-top:6px}@media print{.toolbar{display:none}.print-page{padding:0}tr{break-inside:avoid;page-break-inside:avoid}}`;
+  w.document.open();w.document.write(`<!doctype html><html lang="fa" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>چاپ گزارش تنخواه</title><style>${css}</style></head><body><div class="toolbar"><button onclick="window.print()">چاپ گزارش / ذخیره PDF</button></div>${pages}</body></html>`);w.document.close();w.focus();
+}
+$('ownerExcelBtn').addEventListener('click', exportOwnerExcel);
+$('ownerPrintBtn').addEventListener('click', openOwnerPrintPreview);
 $('refreshBtn').addEventListener('click', loadReport);
 loadReport();
+if ('serviceWorker' in navigator) window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js?v=20261208-m2').catch(()=>{}));
 </script>
 </body>
 </html>

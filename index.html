@@ -4,6 +4,10 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#14532d">
+<meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
+<meta http-equiv="Pragma" content="no-cache">
+<meta http-equiv="Expires" content="0">
+<link rel="manifest" href="./manifest.webmanifest?v=20261208-m2">
 <title>دفتر تنخواه</title>
 <style>
 :root{--green:#166534;--green2:#14532d;--bg:#f3f6f3;--card:#fff;--text:#17251b;--muted:#64736a;--line:#e2e9e3;--red:#b42318;--blue:#175cd3}
@@ -162,8 +166,9 @@ footer{text-align:center;color:var(--muted);font-size:11px;margin:20px 0;line-he
   <button class="secondary" id="shareBtn">ارسال گزارش</button>
   <button class="blue" id="excelBtn">دریافت فایل اکسل</button>
  </div>
- <button class="secondary" id="printBtn" style="width:100%;margin-top:9px">چاپ گزارش کامل</button>
- <div class="muted" style="margin-top:9px;line-height:1.8">فایل اکسل شامل ۴ برگه جداگانه است: خلاصه گزارش، ریز تراکنش‌ها، حساب‌های پرداختنی و حساب‌های دریافتنی. چاپ نیز هر سه بخش مالی را با سربرگ و محل امضا آماده می‌کند.</div>
+ <button class="secondary" id="printBtn" style="width:100%;margin-top:9px">پیش‌نمایش چاپ / ذخیره PDF</button>
+ <div class="muted" style="margin-top:9px;line-height:1.8">اکسل شامل ۴ برگه جداگانه است: خلاصه گزارش، ریز تراکنش‌ها، حساب‌های پرداختنی و حساب‌های دریافتنی. در گوشی، فایل اکسل از طریق دریافت فایل یا منوی اشتراک‌گذاری ذخیره می‌شود. چاپ ابتدا در یک صفحه پیش‌نمایش باز می‌شود.</div>
+ <div id="exportStatus" class="muted" role="status" style="margin-top:8px">گزارش‌گیری موبایل و دسکتاپ · نسخه M2</div>
  <div class="note">مانده حساب = مانده اولیه + تمام دریافت‌ها − تمام هزینه‌ها. «مانده پایان بازه» بر اساس همه تراکنش‌های ثبت‌شده تا تاریخ پایان گزارش محاسبه می‌شود.</div>
 </section>
 
@@ -1089,16 +1094,39 @@ ${sheetRels}
   return new Blob([bytes], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
 }
 
-function downloadBlob(filename, blob) {
+async function downloadBlob(filename, blob) {
+  const fileType = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+  let file = null;
+  try { file = new File([blob], filename, { type: fileType }); } catch {}
+  const status = $('exportStatus');
+  const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) ||
+    (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+
+  // iOS browsers often handle generated Blob downloads more reliably via the native share sheet.
+  if (isIOS && file && navigator.share && navigator.canShare && navigator.canShare({ files: [file] })) {
+    try {
+      await navigator.share({ title: 'گزارش اکسل دفتر تنخواه', files: [file] });
+      if (status) status.textContent = 'فایل اکسل برای ذخیره یا ارسال آماده شد.';
+      return;
+    } catch (error) {
+      if (error && error.name === 'AbortError') return;
+    }
+  }
+
   const url = URL.createObjectURL(blob);
   const link = document.createElement('a');
   link.href = url;
   link.download = filename;
   link.style.display = 'none';
+  link.rel = 'noopener';
+  if (isIOS) link.target = '_blank';
   document.body.appendChild(link);
   link.click();
   link.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 10000);
+  if (status) status.textContent = isIOS
+    ? 'فایل اکسل در صفحه جدید باز می‌شود؛ از گزینه اشتراک‌گذاری، Save to Files را انتخاب کنید.'
+    : 'فایل اکسل آماده دریافت است. پوشه دانلودهای گوشی یا رایانه را بررسی کنید.';
+  setTimeout(() => URL.revokeObjectURL(url), 60000);
 }
 
 function ledgerExportRows(type) {
@@ -1133,7 +1161,7 @@ function makeLedgerExcelSheet(type, title) {
   };
 }
 
-function exportExcel() {
+async function exportExcel() {
   const result = reportDataOrAlert();
   if (!result) return;
   const { range, data } = result;
@@ -1206,7 +1234,7 @@ function exportExcel() {
     makeLedgerExcelSheet('receivable', 'گزارش حساب‌های دریافتنی')
   ];
   const blob = createExcelWorkbook(sheets);
-  downloadBlob(`gozaresh-jame-tankhah-${todayJalali().replace(/\//g, '-')}.xlsx`, blob);
+  await downloadBlob(`gozaresh-jame-tankhah-${todayJalali().replace(/\//g, '-')}.xlsx`, blob);
 }
 
 function printableLedgerTable(type) {
@@ -1271,6 +1299,42 @@ function buildPrint() {
   return true;
 }
 
+
+function openPrintPreview() {
+  if (!buildPrint()) return;
+  const printWindow = window.open('', '_blank');
+  if (!printWindow) {
+    alert('مرورگر اجازه باز کردن پیش‌نمایش را نداد. پنجره‌های بازشو را برای این سایت مجاز کنید و دوباره بزنید.');
+    return;
+  }
+  const printStyles = `
+    @page{size:A4 landscape;margin:10mm}
+    *{box-sizing:border-box}
+    body{margin:0;background:#fff;color:#111;font-family:Tahoma,Arial,sans-serif;direction:rtl}
+    .toolbar{position:sticky;top:0;background:#f3f4f6;border-bottom:1px solid #bbb;padding:10px;text-align:center;z-index:2}
+    .toolbar button{border:0;border-radius:8px;background:#14532d;color:#fff;padding:11px 18px;font:700 14px Tahoma,Arial,sans-serif}
+    .print-page{width:100%;page-break-after:always;break-after:page;padding:4mm 0}
+    .print-page:last-child{page-break-after:auto;break-after:auto}
+    h1{font-size:18px;text-align:center;margin:0 0 5px;padding-bottom:7px;border-bottom:2px solid #444}
+    .print-section-title{font-size:12px;margin:12px 0 6px}
+    .print-sub{text-align:center;font-size:9px;margin:7px 0 10px}
+    table{width:100%;border-collapse:collapse;table-layout:auto;font-size:8px}
+    thead{display:table-header-group}tr{break-inside:avoid;page-break-inside:avoid}
+    th,td{border:1px solid #555;padding:5px 4px;white-space:normal;overflow-wrap:anywhere;vertical-align:middle;text-align:right}
+    th{background:#e8e8e8!important;color:#111;print-color-adjust:exact;-webkit-print-color-adjust:exact}
+    .print-summary{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px;margin:9px 0}
+    .print-summary div{border:1px solid #777;padding:6px 7px;font-size:9px;min-width:0}
+    .print-summary b{display:block;margin-top:4px;font-size:10px}
+    .signatures{display:flex;justify-content:space-between;gap:15px;margin-top:28px;font-size:9px;break-inside:avoid;page-break-inside:avoid}
+    .signatures div{width:30%;border-top:1px solid #555;text-align:center;padding-top:6px}
+    .print-foot{font-size:8px;text-align:center;margin-top:10px}
+    @media print{.toolbar{display:none!important}.print-page{padding:0}}
+  `;
+  printWindow.document.open();
+  printWindow.document.write(`<!doctype html><html lang="fa" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>گزارش چاپی دفتر تنخواه</title><style>${printStyles}</style></head><body><div class="toolbar"><button onclick="window.print()">چاپ گزارش / ذخیره PDF</button></div>${$('printArea').innerHTML}</body></html>`);
+  printWindow.document.close();
+  printWindow.focus();
+}
 
 // Load saved data only after all conversion and validation helpers are ready.
 items = readItems();
@@ -1494,15 +1558,16 @@ $('shareBtn').addEventListener('click', async () => {
 });
 
 $('excelBtn').addEventListener('click', exportExcel);
-$('printBtn').addEventListener('click', () => {
-  if (buildPrint()) window.print();
-});
+$('printBtn').addEventListener('click', openPrintPreview);
 
 render();
 if (storageWarning) {
   alert('هشدار: بخشی از اطلاعات ذخیره‌شده قابل خواندن نبود یا مرورگر اجازه دسترسی به حافظه را نداد. قبل از ادامه، اطلاعات را بررسی کنید.');
 }
 initializeCloud();
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', () => navigator.serviceWorker.register('./sw.js?v=20261208-m2').catch(() => {}));
+}
 
 </script>
 </body>
