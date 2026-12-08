@@ -51,20 +51,27 @@ footer{text-align:center;color:var(--muted);font-size:11px;margin:20px 0;line-he
 #printArea{display:none}
 @media(min-width:650px){main{padding-left:22px;padding-right:22px}.summary{grid-template-columns:1fr 1fr 1fr}.stat.balance{grid-column:auto}.stat strong{font-size:18px}}
 @media print{
- @page{size:A4 landscape;margin:12mm}
  body{background:#fff!important;color:#111;font-family:Tahoma,Arial,sans-serif}
  body>*:not(#printArea){display:none!important}
- #printArea{display:block!important}
- #printArea h1{font-size:19px;color:#111;text-align:center;margin:0 0 5px}
- #printArea .print-sub{text-align:center;font-size:10px;margin-bottom:12px}
- #printArea table{width:100%;min-width:0;border-collapse:collapse;font-size:10px}
- #printArea th,#printArea td{border:1px solid #555;padding:6px 5px;white-space:normal}
- #printArea th{background:#e8eee8!important;-webkit-print-color-adjust:exact;print-color-adjust:exact}
- #printArea .print-summary{display:flex;gap:10px;justify-content:space-between;margin:10px 0}
- #printArea .print-summary div{border:1px solid #777;padding:7px 10px;flex:1;font-size:11px}
- #printArea .signatures{display:flex;justify-content:space-between;margin-top:34px;font-size:11px}
- #printArea .signatures div{width:30%;border-top:1px solid #555;text-align:center;padding-top:7px}
- #printArea .print-foot{font-size:9px;text-align:center;margin-top:14px}
+ #printArea{display:block!important;width:100%;direction:rtl;color:#111;font-family:Tahoma,Arial,sans-serif}
+ #printArea .print-page{width:100%;page-break-after:always;break-after:page}
+ #printArea .print-page:last-child{page-break-after:auto;break-after:auto}
+ #printArea h1{font-size:18px;color:#111;text-align:center;margin:0 0 5px;padding-bottom:7px;border-bottom:2px solid #444}
+ #printArea .print-section-title{font-size:12px;margin:12px 0 6px}
+ #printArea .print-sub{text-align:center;font-size:9px;margin:7px 0 10px}
+ #printArea table{width:100%;min-width:0;border-collapse:collapse;table-layout:auto;font-size:8px}
+ #printArea thead{display:table-header-group}
+ #printArea tr{page-break-inside:avoid;break-inside:avoid}
+ #printArea th,#printArea td{border:1px solid #555;padding:5px 4px;white-space:normal;overflow-wrap:anywhere;vertical-align:middle}
+ #printArea th{background:#e8e8e8!important;color:#111;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+ #printArea .print-summary{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px;margin:9px 0}
+ #printArea .print-summary div{border:1px solid #777;padding:6px 7px;font-size:9px;min-width:0}
+ #printArea .print-summary b{display:block;margin-top:4px;font-size:10px}
+ #printArea .signatures{display:flex;justify-content:space-between;gap:15px;margin-top:28px;font-size:9px;page-break-inside:avoid;break-inside:avoid}
+ #printArea .signatures div{width:30%;border-top:1px solid #555;text-align:center;padding-top:6px}
+ #printArea .print-foot{font-size:8px;text-align:center;margin-top:10px}
+ #printArea .empty-print{padding:18px;text-align:center;color:#444}
+ @page{size:A4 landscape;margin:10mm}
 }
 </style>
 </head>
@@ -155,7 +162,8 @@ footer{text-align:center;color:var(--muted);font-size:11px;margin:20px 0;line-he
   <button class="secondary" id="shareBtn">ارسال گزارش</button>
   <button class="blue" id="excelBtn">دریافت فایل اکسل</button>
  </div>
- <button class="secondary" id="printBtn" style="width:100%;margin-top:9px">چاپ فرم گزارش</button>
+ <button class="secondary" id="printBtn" style="width:100%;margin-top:9px">چاپ گزارش کامل</button>
+ <div class="muted" style="margin-top:9px;line-height:1.8">فایل اکسل شامل ۴ برگه جداگانه است: خلاصه گزارش، ریز تراکنش‌ها، حساب‌های پرداختنی و حساب‌های دریافتنی. چاپ نیز هر سه بخش مالی را با سربرگ و محل امضا آماده می‌کند.</div>
  <div class="note">مانده حساب = مانده اولیه + تمام دریافت‌ها − تمام هزینه‌ها. «مانده پایان بازه» بر اساس همه تراکنش‌های ثبت‌شده تا تاریخ پایان گزارش محاسبه می‌شود.</div>
 </section>
 
@@ -797,8 +805,8 @@ function reportDataOrAlert() {
     return null;
   }
   const data = filtered(range).slice().sort((a, b) => a.date.localeCompare(b.date) || a.id - b.id);
-  if (!data.length) {
-    alert('برای این بازه تراکنشی ثبت نشده است.');
+  if (!data.length && !ledgerItems().length) {
+    alert('برای تهیه گزارش، در این بازه تراکنش یا در حساب‌های پرداختنی و دریافتنی موردی ثبت نشده است.');
     return null;
   }
   return { range, data };
@@ -961,104 +969,123 @@ function createStoredZip(files) {
   return concatenateBytes([...localParts, centralDirectory, endRecord]);
 }
 
-function createExcelWorkbook(rows) {
-  const maxColumns = Math.max(7, ...rows.map(row => row.length));
-  const lastColumn = columnName(maxColumns - 1);
-  const sheetRows = rows.map((row, rowIndex) => {
-    const rowNumber = rowIndex + 1;
-    const cells = row.map((cell, columnIndex) => {
-      if (cell === null || cell === undefined || cell.v === '') return '';
-      const value = typeof cell === 'object' && Object.prototype.hasOwnProperty.call(cell, 'v') ? cell.v : cell;
-      const style = typeof cell === 'object' && cell.s ? ` s="${cell.s}"` : '';
-      const reference = `${columnName(columnIndex)}${rowNumber}`;
-      if (typeof value === 'number' && Number.isFinite(value)) {
-        return `<c r="${reference}"${style} t="n"><v>${value}</v></c>`;
-      }
-      return `<c r="${reference}"${style} t="inlineStr"><is><t xml:space="preserve">${xmlEscape(value)}</t></is></c>`;
+function createExcelWorkbook(sheets) {
+  const sheetXml = sheets.map((sheet, sheetIndex) => {
+    const rows = sheet.rows || [];
+    const maxColumns = Math.max(1, ...rows.map(row => row.length));
+    const lastColumn = columnName(maxColumns - 1);
+    const sheetRows = rows.map((row, rowIndex) => {
+      const rowNumber = rowIndex + 1;
+      const cells = row.map((cell, columnIndex) => {
+        if (cell === null || cell === undefined) return '';
+        const value = typeof cell === 'object' && Object.prototype.hasOwnProperty.call(cell, 'v') ? cell.v : cell;
+        if (value === '' || value === null || value === undefined) return '';
+        const styleIndex = typeof cell === 'object' && Number.isInteger(cell.s) ? ` s="${cell.s}"` : '';
+        const reference = `${columnName(columnIndex)}${rowNumber}`;
+        if (typeof value === 'number' && Number.isFinite(value)) {
+          return `<c r="${reference}"${styleIndex} t="n"><v>${value}</v></c>`;
+        }
+        const safeText = String(value).replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, '');
+        return `<c r="${reference}"${styleIndex} t="inlineStr"><is><t xml:space="preserve">${xmlEscape(safeText)}</t></is></c>`;
+      }).join('');
+      const customHeight = rowIndex === 0 ? ' ht="34" customHeight="1"' : (rowIndex === (sheet.headerRow || 0) - 1 ? ' ht="32" customHeight="1"' : '');
+      return `<row r="${rowNumber}"${customHeight}>${cells}</row>`;
     }).join('');
-    const height = rowIndex === 0 ? ' ht="30" customHeight="1"' : '';
-    return `<row r="${rowNumber}"${height}>${cells}</row>`;
-  }).join('');
+    const cols = (sheet.widths || Array(maxColumns).fill(18)).map((width, index) =>
+      `<col min="${index + 1}" max="${index + 1}" width="${Math.max(8, Math.min(60, Number(width) || 18))}" customWidth="1"/>`
+    ).join('');
+    const merges = (sheet.merges || []).length
+      ? `<mergeCells count="${sheet.merges.length}">${sheet.merges.map(ref => `<mergeCell ref="${ref}"/>`).join('')}</mergeCells>`
+      : '';
+    const freezeRows = Number(sheet.freezeRows || 0);
+    const views = freezeRows > 0
+      ? `<sheetViews><sheetView showGridLines="0" rightToLeft="1" workbookViewId="0"><pane ySplit="${freezeRows}" topLeftCell="A${freezeRows + 1}" activePane="bottomLeft" state="frozen"/><selection pane="bottomLeft" activeCell="A${freezeRows + 1}" sqref="A${freezeRows + 1}"/></sheetView></sheetViews>`
+      : '<sheetViews><sheetView showGridLines="0" rightToLeft="1" workbookViewId="0"/></sheetViews>';
+    const filter = sheet.headerRow && rows.length > sheet.headerRow
+      ? `<autoFilter ref="A${sheet.headerRow}:${lastColumn}${rows.length}"/>`
+      : '';
+    return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
+<dimension ref="A1:${lastColumn}${Math.max(1, rows.length)}"/>
+${views}
+<sheetFormatPr defaultRowHeight="22"/>
+<cols>${cols}</cols>
+<sheetData>${sheetRows}</sheetData>
+${filter}${merges}
+<pageMargins left="0.25" right="0.25" top="0.45" bottom="0.45" header="0.2" footer="0.2"/>
+<pageSetup paperSize="9" orientation="landscape" fitToWidth="1" fitToHeight="0"/>
+</worksheet>`;
+  });
+
+  const overrides = sheetXml.map((_, index) => `<Override PartName="/xl/worksheets/sheet${index + 1}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`).join('');
+  const sheetEntries = sheets.map((sheet, index) => `<sheet name="${xmlEscape(sheet.name)}" sheetId="${index + 1}" r:id="rId${index + 1}"/>`).join('');
+  const sheetRels = sheets.map((_, index) => `<Relationship Id="rId${index + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet${index + 1}.xml"/>`).join('');
+  const styleRelId = `rId${sheets.length + 1}`;
 
   const contentTypes = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
 <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
 <Default Extension="xml" ContentType="application/xml"/>
 <Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>
-<Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>
+${overrides}
 <Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>
 </Types>`;
-
   const rootRels = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
 <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/>
 </Relationships>`;
-
   const workbook = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
-<sheets><sheet name="گزارش تنخواه" sheetId="1" r:id="rId1"/></sheets>
+<bookViews><workbookView activeTab="0"/></bookViews>
+<sheets>${sheetEntries}</sheets><calcPr calcId="191029" fullCalcOnLoad="1" forceFullCalc="1"/>
 </workbook>`;
-
   const workbookRels = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
-<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/>
-<Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>
+${sheetRels}
+<Relationship Id="${styleRelId}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>
 </Relationships>`;
-
   const styles = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
-<numFmts count="1"><numFmt numFmtId="164" formatCode="#,##0"/></numFmts>
-<fonts count="3">
-<font><sz val="11"/><name val="Calibri"/></font>
-<font><b/><sz val="16"/><name val="Calibri"/></font>
-<font><b/><sz val="11"/><name val="Calibri"/></font>
+<numFmts count="1"><numFmt numFmtId="164" formatCode="#,##0;[Red](#,##0)"/></numFmts>
+<fonts count="4">
+<font><sz val="11"/><name val="Tahoma"/><family val="2"/></font>
+<font><b/><sz val="16"/><color rgb="FFFFFFFF"/><name val="Tahoma"/><family val="2"/></font>
+<font><b/><sz val="11"/><name val="Tahoma"/><family val="2"/></font>
+<font><b/><sz val="11"/><color rgb="FFFFFFFF"/><name val="Tahoma"/><family val="2"/></font>
 </fonts>
-<fills count="3">
+<fills count="4">
 <fill><patternFill patternType="none"/></fill>
 <fill><patternFill patternType="gray125"/></fill>
-<fill><patternFill patternType="solid"><fgColor rgb="FFE5EEE6"/><bgColor indexed="64"/></patternFill></fill>
+<fill><patternFill patternType="solid"><fgColor rgb="FFEAF1EA"/><bgColor indexed="64"/></patternFill></fill>
+<fill><patternFill patternType="solid"><fgColor rgb="FF14532D"/><bgColor indexed="64"/></patternFill></fill>
 </fills>
 <borders count="2">
 <border><left/><right/><top/><bottom/><diagonal/></border>
-<border><left style="thin"><color rgb="FF9AA99D"/></left><right style="thin"><color rgb="FF9AA99D"/></right><top style="thin"><color rgb="FF9AA99D"/></top><bottom style="thin"><color rgb="FF9AA99D"/></bottom><diagonal/></border>
+<border><left style="thin"><color rgb="FFB9C7BB"/></left><right style="thin"><color rgb="FFB9C7BB"/></right><top style="thin"><color rgb="FFB9C7BB"/></top><bottom style="thin"><color rgb="FFB9C7BB"/></bottom><diagonal/></border>
 </borders>
 <cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>
-<cellXfs count="6">
+<cellXfs count="8">
 <xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>
-<xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>
-<xf numFmtId="0" fontId="2" fillId="0" borderId="0" xfId="0"/>
-<xf numFmtId="164" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/>
+<xf numFmtId="0" fontId="1" fillId="3" borderId="1" xfId="0" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center" wrapText="1"/></xf>
+<xf numFmtId="0" fontId="2" fillId="2" borderId="1" xfId="0" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="right" vertical="center" wrapText="1"/></xf>
+<xf numFmtId="164" fontId="2" fillId="0" borderId="1" xfId="0" applyNumberFormat="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>
+<xf numFmtId="0" fontId="3" fillId="3" borderId="1" xfId="0" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center" wrapText="1"/></xf>
+<xf numFmtId="0" fontId="0" fillId="0" borderId="1" xfId="0" applyBorder="1" applyAlignment="1"><alignment horizontal="right" vertical="center" wrapText="1"/></xf>
+<xf numFmtId="164" fontId="0" fillId="0" borderId="1" xfId="0" applyNumberFormat="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>
 <xf numFmtId="0" fontId="2" fillId="2" borderId="1" xfId="0" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center" wrapText="1"/></xf>
-<xf numFmtId="0" fontId="2" fillId="0" borderId="1" xfId="0" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>
 </cellXfs>
 <cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles>
 </styleSheet>`;
 
-  const worksheet = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
-<dimension ref="A1:${lastColumn}${rows.length}"/>
-<sheetViews><sheetView showGridLines="0" rightToLeft="1" workbookViewId="0"/></sheetViews>
-<sheetFormatPr defaultRowHeight="20"/>
-<cols>
-<col min="1" max="1" width="9" customWidth="1"/>
-<col min="2" max="3" width="16" customWidth="1"/>
-<col min="4" max="4" width="34" customWidth="1"/>
-<col min="5" max="6" width="19" customWidth="1"/>
-<col min="7" max="7" width="36" customWidth="1"/>
-</cols>
-<sheetData>${sheetRows}</sheetData>
-<mergeCells count="1"><mergeCell ref="A1:${lastColumn}1"/></mergeCells>
-<pageMargins left="0.25" right="0.25" top="0.5" bottom="0.5" header="0.2" footer="0.2"/>
-</worksheet>`;
-
-  const bytes = createStoredZip([
+  const files = [
     { name: '[Content_Types].xml', content: contentTypes },
     { name: '_rels/.rels', content: rootRels },
     { name: 'xl/workbook.xml', content: workbook },
     { name: 'xl/_rels/workbook.xml.rels', content: workbookRels },
     { name: 'xl/styles.xml', content: styles },
-    { name: 'xl/worksheets/sheet1.xml', content: worksheet }
-  ]);
+    ...sheetXml.map((content, index) => ({ name: `xl/worksheets/sheet${index + 1}.xml`, content }))
+  ];
+  const bytes = createStoredZip(files);
   return new Blob([bytes], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
 }
 
@@ -1074,71 +1101,176 @@ function downloadBlob(filename, blob) {
   setTimeout(() => URL.revokeObjectURL(url), 10000);
 }
 
+function ledgerExportRows(type) {
+  return ledgerItems(type).slice().sort((a, b) => a.date.localeCompare(b.date) || a.id - b.id);
+}
+
+function makeLedgerExcelSheet(type, title) {
+  const rows = ledgerExportRows(type);
+  const total = rows.reduce((value, item) => value + Number(item.amount || 0), 0);
+  const settled = rows.reduce((value, item) => value + Number(item.settledAmount || 0), 0);
+  const remaining = rows.reduce((value, item) => value + ledgerRemaining(item), 0);
+  const sheetRows = [
+    [{ v: title, s: 1 }],
+    [{ v: `تاریخ تهیه: ${dateFa(todayIso())} | تعداد موارد: ${rows.length}`, s: 2 }],
+    [],
+    [{ v: 'جمع مبلغ کل (تومان)', s: 2 }, { v: total, s: 3 }, { v: 'جمع تسویه‌شده (تومان)', s: 2 }, { v: settled, s: 3 }, { v: 'مانده باز (تومان)', s: 2 }, { v: remaining, s: 3 }],
+    [],
+    ['ردیف','تاریخ ثبت','سررسید','نام شخص / شرکت','شرح','مبلغ کل (تومان)','تسویه‌شده (تومان)','مانده (تومان)','وضعیت','آخرین تسویه','توضیحات'].map(v => ({ v, s: 4 })),
+    ...rows.map((item, index) => [
+      { v: index + 1, s: 5 }, { v: dateFa(item.date), s: 5 }, { v: item.dueDate ? dateFa(item.dueDate) : '—', s: 5 },
+      { v: item.party || '', s: 5 }, { v: item.desc || '', s: 5 }, { v: Number(item.amount || 0), s: 6 },
+      { v: Number(item.settledAmount || 0), s: 6 }, { v: ledgerRemaining(item), s: 6 },
+      { v: ledgerRemaining(item) === 0 ? 'تسویه کامل' : 'دارای مانده', s: 5 },
+      { v: item.settledDate ? dateFa(item.settledDate) : '—', s: 5 }, { v: item.note || '', s: 5 }
+    ])
+  ];
+  return {
+    name: type === 'payable' ? 'پرداختنی‌ها' : 'دریافتنی‌ها',
+    rows: sheetRows,
+    widths: [8, 14, 14, 24, 30, 18, 19, 18, 15, 14, 32],
+    merges: ['A1:K1','A2:K2'], headerRow: 6, freezeRows: 6
+  };
+}
+
 function exportExcel() {
   const result = reportDataOrAlert();
   if (!result) return;
   const { range, data } = result;
+  const orderedCash = data.slice().sort((a, b) => a.date.localeCompare(b.date) || a.id - b.id);
   const income = sum(data, 'income');
   const expense = sum(data, 'expense');
   const opening = rangeOpeningBalance(range);
   const closing = balanceAt(range.endIso);
-  const rows = [
-    [{ v: 'گزارش تنخواه', s: 1 }],
-    [{ v: 'بازه گزارش', s: 2 }, { v: rangeTitle(range) }],
-    [{ v: 'تاریخ تهیه گزارش', s: 2 }, { v: dateFa(todayIso()) }],
-    [{ v: 'مانده اولیه ثبت‌شده (تومان)', s: 2 }, { v: openingBalance, s: 3 }],
-    [{ v: 'مانده ابتدای بازه (تومان)', s: 2 }, { v: opening, s: 3 }],
-    [{ v: 'جمع دریافتی‌ها (تومان)', s: 2 }, { v: income, s: 3 }],
-    [{ v: 'جمع هزینه‌ها (تومان)', s: 2 }, { v: expense, s: 3 }],
-    [{ v: 'خالص بازه (تومان)', s: 2 }, { v: income - expense, s: 3 }],
-    [{ v: 'مانده پایان بازه (تومان)', s: 2 }, { v: closing, s: 3 }],
-    [],
-    ['ردیف', 'تاریخ شمسی', 'نوع تراکنش', 'شرح', 'دریافتی (تومان)', 'هزینه (تومان)', 'توضیحات'].map(v => ({ v, s: 4 })),
-    ...data.map((item, index) => [
-      { v: index + 1, s: 5 },
-      { v: dateFa(item.date), s: 5 },
-      { v: item.type === 'income' ? 'دریافت' : 'هزینه', s: 5 },
-      { v: item.desc, s: 5 },
-      item.type === 'income' ? { v: item.amount, s: 3 } : null,
-      item.type === 'expense' ? { v: item.amount, s: 3 } : null,
-      { v: item.note || '', s: 5 }
-    ]),
-    [],
-    [{ v: 'تهیه‌کننده گزارش و امضا', s: 5 }, null, null, { v: 'تحویل‌گیرنده و امضا', s: 5 }, null, { v: 'تأیید صاحب‌کار', s: 5 }]
+  const payableRows = ledgerExportRows('payable');
+  const receivableRows = ledgerExportRows('receivable');
+  const payableOutstanding = payableRows.reduce((total, item) => total + ledgerRemaining(item), 0);
+  const receivableOutstanding = receivableRows.reduce((total, item) => total + ledgerRemaining(item), 0);
+
+  const groups = {};
+  orderedCash.forEach(item => {
+    const jalali = toJalaliKey(item.date);
+    const key = $('groupMode').value === 'month' ? jalali.slice(0, 7) : item.date;
+    if (!groups[key]) groups[key] = { income: 0, expense: 0 };
+    groups[key][item.type] += item.amount;
+  });
+  const groupedRows = Object.keys(groups).sort().map(key => {
+    const group = groups[key];
+    const label = $('groupMode').value === 'month' ? key.replace('-', '/') : dateFa(key);
+    return [{ v: label, s: 5 }, { v: group.income, s: 6 }, { v: group.expense, s: 6 }, { v: group.income - group.expense, s: 6 }];
+  });
+
+  const summarySheet = {
+    name: 'خلاصه گزارش',
+    rows: [
+      [{ v: 'گزارش جامع دفتر تنخواه', s: 1 }],
+      [{ v: `بازه گزارش: ${rangeTitle(range)} | تاریخ تهیه: ${dateFa(todayIso())} | مبالغ به تومان است`, s: 2 }],
+      [],
+      ['شاخص مالی','مبلغ (تومان)','شاخص مالی','مبلغ (تومان)'].map(v => ({ v, s: 4 })),
+      [{ v: 'مانده اولیه ثبت‌شده', s: 5 }, { v: openingBalance, s: 6 }, { v: 'مانده ابتدای بازه', s: 5 }, { v: opening, s: 6 }],
+      [{ v: 'جمع دریافتی بازه', s: 5 }, { v: income, s: 6 }, { v: 'جمع هزینه بازه', s: 5 }, { v: expense, s: 6 }],
+      [{ v: 'خالص بازه', s: 5 }, { v: income - expense, s: 6 }, { v: 'مانده پایان بازه', s: 5 }, { v: closing, s: 6 }],
+      [{ v: 'مانده بدهی پرداختنی', s: 5 }, { v: payableOutstanding, s: 6 }, { v: 'مانده طلب دریافتنی', s: 5 }, { v: receivableOutstanding, s: 6 }],
+      [],
+      [{ v: $('groupMode').value === 'month' ? 'خلاصه ماهانه' : 'خلاصه روزانه', s: 1 }],
+      ['روز / ماه','دریافتی (تومان)','هزینه (تومان)','خالص (تومان)'].map(v => ({ v, s: 4 })),
+      ...groupedRows
+    ],
+    widths: [25, 22, 25, 22],
+    merges: ['A1:D1','A2:D2','A10:D10'], headerRow: 11, freezeRows: 11
+  };
+
+  const transactionSheet = {
+    name: 'تراکنش‌ها',
+    rows: [
+      [{ v: 'ریز تراکنش‌های تنخواه', s: 1 }],
+      [{ v: `بازه گزارش: ${rangeTitle(range)} | تعداد تراکنش: ${orderedCash.length} | مبالغ به تومان است`, s: 2 }],
+      [],
+      [{ v: 'جمع دریافتی (تومان)', s: 2 }, { v: income, s: 3 }, { v: 'جمع هزینه (تومان)', s: 2 }, { v: expense, s: 3 }, { v: 'خالص بازه (تومان)', s: 2 }, { v: income - expense, s: 3 }],
+      [],
+      ['ردیف','تاریخ شمسی','نوع تراکنش','شرح','دریافتی (تومان)','هزینه (تومان)','توضیحات'].map(v => ({ v, s: 4 })),
+      ...orderedCash.map((item, index) => [
+        { v: index + 1, s: 5 }, { v: dateFa(item.date), s: 5 }, { v: item.type === 'income' ? 'دریافت' : 'هزینه', s: 5 },
+        { v: item.desc || '', s: 5 }, item.type === 'income' ? { v: item.amount, s: 6 } : null,
+        item.type === 'expense' ? { v: item.amount, s: 6 } : null, { v: item.note || '', s: 5 }
+      ])
+    ],
+    widths: [8, 15, 16, 34, 20, 20, 38],
+    merges: ['A1:G1','A2:G2'], headerRow: 6, freezeRows: 6
+  };
+
+  const sheets = [
+    summarySheet,
+    transactionSheet,
+    makeLedgerExcelSheet('payable', 'گزارش حساب‌های پرداختنی'),
+    makeLedgerExcelSheet('receivable', 'گزارش حساب‌های دریافتنی')
   ];
-  const blob = createExcelWorkbook(rows);
-  downloadBlob('gozaresh-tankhah.xlsx', blob);
+  const blob = createExcelWorkbook(sheets);
+  downloadBlob(`gozaresh-jame-tankhah-${todayJalali().replace(/\//g, '-')}.xlsx`, blob);
+}
+
+function printableLedgerTable(type) {
+  const rows = ledgerExportRows(type);
+  const totalAmount = rows.reduce((sumValue, item) => sumValue + Number(item.amount || 0), 0);
+  const settledAmount = rows.reduce((sumValue, item) => sumValue + Number(item.settledAmount || 0), 0);
+  const remainingAmount = rows.reduce((sumValue, item) => sumValue + ledgerRemaining(item), 0);
+  const body = rows.map((item, index) => `<tr>
+    <td>${index + 1}</td><td>${dateFa(item.date)}</td><td>${item.dueDate ? dateFa(item.dueDate) : '—'}</td>
+    <td>${escapeHtml(item.party || '')}</td><td>${escapeHtml(item.desc || '')}</td><td>${money(item.amount)}</td>
+    <td>${money(item.settledAmount || 0)}</td><td>${money(ledgerRemaining(item))}</td>
+    <td>${ledgerRemaining(item) === 0 ? 'تسویه کامل' : 'دارای مانده'}</td><td>${item.settledDate ? dateFa(item.settledDate) : '—'}</td>
+    <td>${escapeHtml(item.note || '—').replace(/\n/g, '<br>')}</td>
+  </tr>`).join('');
+  return { rows, totalAmount, settledAmount, remainingAmount, body };
 }
 
 function buildPrint() {
   const result = reportDataOrAlert();
   if (!result) return false;
   const { range, data } = result;
+  const orderedCash = data.slice().sort((a, b) => a.date.localeCompare(b.date) || a.id - b.id);
   const income = sum(data, 'income');
   const expense = sum(data, 'expense');
   const opening = rangeOpeningBalance(range);
   const closing = balanceAt(range.endIso);
-  const rows = data.map((item, index) => `<tr>
+  const cashRows = orderedCash.map((item, index) => `<tr>
     <td>${index + 1}</td><td>${dateFa(item.date)}</td><td>${item.type === 'income' ? 'دریافت' : 'هزینه'}</td>
     <td>${escapeHtml(item.desc)}</td><td>${item.type === 'income' ? money(item.amount) : '—'}</td>
-    <td>${item.type === 'expense' ? money(item.amount) : '—'}</td><td>${escapeHtml(item.note || '').replace(/\n/g, '<br>')}</td>
+    <td>${item.type === 'expense' ? money(item.amount) : '—'}</td><td>${escapeHtml(item.note || '—').replace(/\n/g, '<br>')}</td>
   </tr>`).join('');
+  const payable = printableLedgerTable('payable');
+  const receivable = printableLedgerTable('receivable');
+  const reportMeta = `تاریخ تهیه: ${dateFa(todayIso())} | بازه گزارش نقدی: ${escapeHtml(rangeTitle(range))}`;
+  const summary = `<div class="print-summary">
+    <div>مانده اولیه: <b>${money(openingBalance)}</b></div><div>مانده ابتدای بازه: <b>${money(opening)}</b></div>
+    <div>جمع دریافتی: <b>${money(income)}</b></div><div>جمع هزینه: <b>${money(expense)}</b></div><div>مانده پایان بازه: <b>${money(closing)}</b></div>
+  </div>`;
+  const signature = `<div class="signatures"><div>تهیه‌کننده گزارش<br><br>نام و امضا</div><div>تحویل‌گیرنده<br><br>نام و امضا</div><div>تأیید صاحب‌کار<br><br>امضا و تاریخ</div></div>`;
 
   $('printArea').innerHTML = `
-    <h1>فرم گزارش تنخواه</h1>
-    <div class="print-sub">بازه گزارش: ${escapeHtml(rangeTitle(range))} | تاریخ تهیه: ${dateFa(todayIso())}</div>
-    <div class="print-summary">
-      <div>مانده اولیه ثبت‌شده: <b>${money(openingBalance)}</b></div>
-      <div>مانده ابتدای بازه: <b>${money(opening)}</b></div>
-      <div>جمع دریافتی: <b>${money(income)}</b></div>
-      <div>جمع هزینه: <b>${money(expense)}</b></div>
-      <div>مانده پایان بازه: <b>${money(closing)}</b></div>
-    </div>
-    <table><thead><tr><th>ردیف</th><th>تاریخ شمسی</th><th>نوع</th><th>شرح</th><th>دریافتی (تومان)</th><th>هزینه (تومان)</th><th>توضیحات</th></tr></thead><tbody>${rows}</tbody></table>
-    <div class="signatures"><div>تهیه‌کننده گزارش<br><br>امضا</div><div>تحویل‌گیرنده<br><br>امضا</div><div>تأیید صاحب‌کار<br><br>امضا و تاریخ</div></div>
-    <div class="print-foot">مانده پایان بازه = مانده ابتدای بازه + دریافتی‌های بازه − هزینه‌های بازه</div>`;
+    <section class="print-page">
+      <h1>گزارش مالی دفتر تنخواه</h1><div class="print-sub">${reportMeta}</div>
+      ${summary}
+      <h2 class="print-section-title">ریز دریافت‌ها و هزینه‌ها</h2>
+      <table class="print-table"><thead><tr><th>ردیف</th><th>تاریخ</th><th>نوع</th><th>شرح</th><th>دریافتی</th><th>هزینه</th><th>توضیحات</th></tr></thead><tbody>${cashRows || '<tr><td colspan="7">در بازه انتخاب‌شده تراکنشی ثبت نشده است.</td></tr>'}</tbody></table>
+      <div class="print-foot">مانده پایان بازه = مانده ابتدای بازه + دریافتی‌های بازه − هزینه‌های بازه. حساب‌های پرداختنی و دریافتنی در مانده نقدی منظور نشده‌اند.</div>
+      ${signature}
+    </section>
+    <section class="print-page">
+      <h1>گزارش حساب‌های پرداختنی</h1><div class="print-sub">${reportMeta} | تمام سوابق حساب پرداختنی</div>
+      <div class="print-summary"><div>تعداد موارد: <b>${payable.rows.length}</b></div><div>مبلغ کل: <b>${money(payable.totalAmount)}</b></div><div>تسویه‌شده: <b>${money(payable.settledAmount)}</b></div><div>مانده پرداختنی: <b>${money(payable.remainingAmount)}</b></div></div>
+      <table class="print-table"><thead><tr><th>ردیف</th><th>تاریخ ثبت</th><th>سررسید</th><th>شخص / شرکت</th><th>شرح</th><th>مبلغ کل</th><th>تسویه‌شده</th><th>مانده</th><th>وضعیت</th><th>آخرین تسویه</th><th>توضیحات</th></tr></thead><tbody>${payable.body || '<tr><td colspan="11">موردی در حساب‌های پرداختنی ثبت نشده است.</td></tr>'}</tbody></table>
+      ${signature}
+    </section>
+    <section class="print-page">
+      <h1>گزارش حساب‌های دریافتنی</h1><div class="print-sub">${reportMeta} | تمام سوابق حساب دریافتنی</div>
+      <div class="print-summary"><div>تعداد موارد: <b>${receivable.rows.length}</b></div><div>مبلغ کل: <b>${money(receivable.totalAmount)}</b></div><div>وصول‌شده: <b>${money(receivable.settledAmount)}</b></div><div>مانده دریافتنی: <b>${money(receivable.remainingAmount)}</b></div></div>
+      <table class="print-table"><thead><tr><th>ردیف</th><th>تاریخ ثبت</th><th>سررسید</th><th>شخص / شرکت</th><th>شرح</th><th>مبلغ کل</th><th>وصول‌شده</th><th>مانده</th><th>وضعیت</th><th>آخرین وصول</th><th>توضیحات</th></tr></thead><tbody>${receivable.body || '<tr><td colspan="11">موردی در حساب‌های دریافتنی ثبت نشده است.</td></tr>'}</tbody></table>
+      ${signature}
+    </section>`;
   return true;
 }
+
 
 // Load saved data only after all conversion and validation helpers are ready.
 items = readItems();
