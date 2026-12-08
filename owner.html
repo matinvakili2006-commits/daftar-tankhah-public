@@ -15,7 +15,7 @@ main{max-width:760px;margin:auto;padding:16px 14px 36px}
 .summary{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:-10px}
 .stat,.panel{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:15px;box-shadow:0 3px 12px #15351b08}
 .stat small,.muted{color:var(--muted);font-size:12px}.stat strong{display:block;font-size:19px;margin-top:7px;overflow-wrap:anywhere}
-.stat.balance{grid-column:1/-1;border-color:#b8d9bf}.stat.balance strong{font-size:25px;color:var(--green)}
+.stat.balance{grid-column:1/-1;border-color:#b8d9bf}.stat.balance strong{font-size:25px;color:var(--green)}.stat.debt strong{color:var(--red)}.stat.credit strong{color:var(--blue)}
 .panel{margin-top:14px}.panel h2{font-size:17px;margin:0 0 12px}
 button{border:0;border-radius:12px;padding:12px 14px;font:inherit;font-weight:700;cursor:pointer;background:#e8f2ea;color:#14532d;width:100%}
 .status{background:#fff8e6;border:1px solid #f2dfad;border-radius:12px;padding:12px;font-size:13px;line-height:1.8;margin-top:14px}
@@ -35,12 +35,19 @@ footer{text-align:center;color:var(--muted);font-size:11px;margin:20px 0;line-he
   <div class="stat"><small>مجموع دریافت‌ها</small><strong id="totalIncome">—</strong></div>
   <div class="stat"><small>مجموع هزینه‌ها</small><strong id="totalExpense">—</strong></div>
   <div class="stat balance"><small>مانده فعلی حساب</small><strong id="currentBalance">—</strong></div>
+  <div class="stat debt"><small>بدهی پرداخت‌نشده</small><strong id="payableBalance">—</strong></div>
+  <div class="stat credit"><small>طلب دریافت‌نشده</small><strong id="receivableBalance">—</strong></div>
 </section>
 <section class="panel">
   <h2>خلاصه حساب</h2>
   <div class="muted" id="openingBalance">مانده اولیه: —</div>
   <div class="muted" id="lastUpdated" style="margin-top:7px">آخرین به‌روزرسانی: —</div>
   <button id="refreshBtn" style="margin-top:12px">به‌روزرسانی اطلاعات</button>
+</section>
+<section class="panel">
+  <h2>حساب‌های پرداختنی و دریافتنی</h2>
+  <div class="muted">مانده بدهی‌ها و طلب‌های باز؛ تسویه‌ها در فهرست تراکنش‌های تنخواه نیز ثبت شده‌اند.</div>
+  <div id="ledgerList"><div class="empty">در حال دریافت اطلاعات...</div></div>
 </section>
 <section class="panel">
   <h2>فهرست تراکنش‌ها</h2>
@@ -53,6 +60,7 @@ footer{text-align:center;color:var(--muted);font-size:11px;margin:20px 0;line-he
 <script>
 'use strict';
 const API_URL = 'https://spxligorgowqeajvlonl.supabase.co/functions/v1/tankhah-api';
+const LEDGER_META_PREFIX = '__DAFTAR_TANKHAH_LEDGER_V1__:';
 const $ = id => document.getElementById(id);
 const faDate = new Intl.DateTimeFormat('fa-IR-u-ca-persian-nu-latn', {
   timeZone: 'UTC', year: 'numeric', month: '2-digit', day: '2-digit'
@@ -64,6 +72,22 @@ function escapeHtml(value) {
   return String(value ?? '').replace(/[&<>"']/g, char => ({
     '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
   })[char]);
+}
+function parseLedgerMeta(rawNotes) {
+  const raw = String(rawNotes || '');
+  if (!raw.startsWith(LEDGER_META_PREFIX)) return null;
+  try {
+    const meta = JSON.parse(raw.slice(LEDGER_META_PREFIX.length));
+    if (!meta || !['payable', 'receivable'].includes(meta.ledgerType)) return null;
+    const amount = Number(meta.settledAmount || 0);
+    return {
+      ledgerType: meta.ledgerType,
+      party: String(meta.party || ''),
+      dueDate: String(meta.dueDate || ''),
+      settledAmount: Number.isSafeInteger(amount) && amount >= 0 ? amount : 0,
+      note: String(meta.note || '')
+    };
+  } catch { return null; }
 }
 function displayDate(value) {
   const match = String(value || '').match(/^(\d{4})-(\d{2})-(\d{2})$/);
@@ -94,21 +118,33 @@ async function loadReport() {
     if (!response.ok) throw new Error(result.error || `خطای سرور (${response.status})`);
 
     const rows = Array.isArray(result.transactions) ? result.transactions : [];
+    const ledgerRows = rows.map(row => ({ row, meta: parseLedgerMeta(row.notes) })).filter(item => item.meta);
+    const cashRows = rows.filter(row => !parseLedgerMeta(row.notes));
     const opening = Math.max(0, Number(result.opening_balance) || 0);
-    const income = rows.filter(row => row.type === 'income').reduce((s, row) => s + Number(row.amount || 0), 0);
-    const expense = rows.filter(row => row.type === 'expense').reduce((s, row) => s + Number(row.amount || 0), 0);
+    const income = cashRows.filter(row => row.type === 'income').reduce((s, row) => s + Number(row.amount || 0), 0);
+    const expense = cashRows.filter(row => row.type === 'expense').reduce((s, row) => s + Number(row.amount || 0), 0);
+    const payable = ledgerRows.filter(item => item.meta.ledgerType === 'payable').reduce((s, item) => s + Math.max(0, Number(item.row.amount || 0) - item.meta.settledAmount), 0);
+    const receivable = ledgerRows.filter(item => item.meta.ledgerType === 'receivable').reduce((s, item) => s + Math.max(0, Number(item.row.amount || 0) - item.meta.settledAmount), 0);
     $('totalIncome').textContent = money(income);
     $('totalExpense').textContent = money(expense);
     $('currentBalance').textContent = money(opening + income - expense);
+    $('payableBalance').textContent = money(payable);
+    $('receivableBalance').textContent = money(receivable);
     $('openingBalance').textContent = `مانده اولیه: ${money(opening)}`;
 
-    const ordered = rows.slice().sort((a, b) =>
+    const ordered = cashRows.slice().sort((a, b) =>
       String(b.transaction_date).localeCompare(String(a.transaction_date)) || Number(b.id) - Number(a.id)
     );
     $('list').innerHTML = ordered.length ? `<div class="table-wrap"><table><thead><tr><th>تاریخ</th><th>نوع</th><th>شرح</th><th>مبلغ</th><th>توضیحات</th></tr></thead><tbody>${ordered.map(row => {
       const isIncome = row.type === 'income';
       return `<tr><td>${displayDate(row.transaction_date)}</td><td class="${isIncome ? 'incomeText' : 'expenseText'}">${isIncome ? 'دریافت' : 'هزینه'}</td><td>${escapeHtml(row.description)}</td><td class="${isIncome ? 'incomeText' : 'expenseText'}">${money(row.amount)}</td><td>${escapeHtml(row.notes || '—')}</td></tr>`;
     }).join('')}</tbody></table></div>` : '<div class="empty">هنوز تراکنشی ثبت نشده است.</div>';
+
+    const orderedLedger = ledgerRows.slice().sort((a, b) => String(b.row.transaction_date).localeCompare(String(a.row.transaction_date)));
+    $('ledgerList').innerHTML = orderedLedger.length ? `<div class="table-wrap"><table><thead><tr><th>نوع حساب</th><th>تاریخ</th><th>شخص / شرکت</th><th>شرح</th><th>مبلغ کل</th><th>تسویه‌شده</th><th>مانده</th><th>سررسید</th><th>توضیحات</th></tr></thead><tbody>${orderedLedger.map(({row, meta}) => {
+      const remaining = Math.max(0, Number(row.amount || 0) - meta.settledAmount);
+      return `<tr><td>${meta.ledgerType === 'payable' ? 'پرداختنی' : 'دریافتنی'}</td><td>${displayDate(row.transaction_date)}</td><td>${escapeHtml(meta.party)}</td><td>${escapeHtml(row.description)}</td><td>${money(row.amount)}</td><td>${money(meta.settledAmount)}</td><td>${money(remaining)}</td><td>${meta.dueDate ? displayDate(meta.dueDate) : '—'}</td><td>${escapeHtml(meta.note || '—')}</td></tr>`;
+    }).join('')}</tbody></table></div>` : '<div class="empty">هنوز حساب پرداختنی یا دریافتنی ثبت نشده است.</div>';
 
     $('lastUpdated').textContent = `آخرین به‌روزرسانی: ${new Intl.DateTimeFormat('fa-IR', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date())}`;
     $('status').textContent = 'اطلاعات با موفقیت دریافت شد. برای دیدن تغییرات جدید، دکمه به‌روزرسانی را بزنید.';

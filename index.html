@@ -29,6 +29,8 @@ button{border:0;border-radius:12px;padding:12px 14px;font:inherit;font-weight:70
 .danger{background:#fff0ef;color:var(--red);padding:8px 10px;font-size:12px}
 .actions{display:grid;grid-template-columns:1fr 1fr;gap:9px;margin-top:12px}
 .tabs{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:12px}
+.ledger-tabs{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:12px}.ledger-tab{background:#edf1ed;color:#435148}.ledger-tab.active.payable{background:#b42318;color:#fff}.ledger-tab.active.receivable{background:#175cd3;color:#fff}
+.ledger-item{padding:13px 0;border-bottom:1px solid var(--line)}.ledger-item:last-child{border:0}.ledger-meta{display:flex;justify-content:space-between;gap:8px;align-items:flex-start}.ledger-amount{font-weight:800;white-space:nowrap}.ledger-open{color:#b42318}.ledger-paid{color:#16803d}.ledger-actions{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px}.ledger-actions button{font-size:12px;padding:9px 10px}.ledger-summary{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:12px}
 .tab{background:#edf1ed;color:#435148}.tab.active.expenseTab{background:#14532d;color:white}.tab.active.incomeTab{background:#175cd3;color:white}
 .expense{padding:13px 0;border-bottom:1px solid var(--line)}.expense:last-child{border:0}
 .exp-head{display:flex;justify-content:space-between;gap:8px;align-items:start}.amount{font-weight:800;white-space:nowrap}.incomeText{color:#175cd3}.expenseText{color:#b42318}
@@ -67,12 +69,42 @@ footer{text-align:center;color:var(--muted);font-size:11px;margin:20px 0;line-he
 </style>
 </head>
 <body>
-<header><h1>دفتر تنخواه من</h1><div class="sub">ثبت دریافت و هزینه، محاسبه مانده و گزارش قابل ارسال برای صاحب‌کار</div></header>
+<header><h1>دفتر تنخواه من</h1><div class="sub">ثبت دریافت، هزینه، حساب‌های پرداختنی و دریافتنی و گزارش مالی</div></header>
 <main>
 <section class="summary">
  <div class="stat"><small>کل دریافتی‌ها</small><strong id="totalIncome">۰ تومان</strong></div>
  <div class="stat"><small>کل هزینه‌ها</small><strong id="totalExpense">۰ تومان</strong></div>
  <div class="stat balance"><small>مانده حساب فعلی</small><strong id="currentBalance">۰ تومان</strong></div>
+ <div class="stat"><small>بدهی پرداخت‌نشده</small><strong id="payableBalance">۰ تومان</strong></div>
+ <div class="stat"><small>طلب دریافت‌نشده</small><strong id="receivableBalance">۰ تومان</strong></div>
+</section>
+
+<section class="panel" id="ledgerPanel">
+ <h2>حساب‌های پرداختنی و دریافتنی</h2>
+ <div class="muted">بدهی و طلب در این بخش جداگانه نگهداری می‌شوند و مانده تنخواه را تغییر نمی‌دهند. هنگام پرداخت یا دریافت، مبلغ تسویه به‌صورت هزینه یا دریافت واقعی در دفتر تنخواه ثبت می‌شود.</div>
+ <div class="ledger-summary">
+  <div class="mini"><small>مانده بدهی‌ها</small><b id="ledgerPayableTotal">۰ تومان</b></div>
+  <div class="mini"><small>مانده طلب‌ها</small><b id="ledgerReceivableTotal">۰ تومان</b></div>
+ </div>
+ <div class="ledger-tabs" style="margin-top:13px">
+  <button type="button" id="payableTab" class="ledger-tab active payable">حساب‌های پرداختنی</button>
+  <button type="button" id="receivableTab" class="ledger-tab receivable">حساب‌های دریافتنی</button>
+ </div>
+ <h3 id="ledgerFormTitle" style="font-size:14px;margin:12px 0">ثبت بدهی جدید</h3>
+ <form id="ledgerForm">
+  <label for="ledgerDate">تاریخ ثبت شمسی</label><input id="ledgerDate" type="text" inputmode="numeric" autocomplete="off" placeholder="1405/11/30" maxlength="10" required>
+  <label for="ledgerParty">نام شخص / شرکت</label><input id="ledgerParty" maxlength="100" placeholder="مثلاً فروشگاه مصالح" required>
+  <label for="ledgerDesc">شرح بدهی یا طلب</label><input id="ledgerDesc" maxlength="120" placeholder="مثلاً خرید نسیه یا طلب خدمات" required>
+  <div class="row">
+   <div><label for="ledgerAmount">مبلغ کل (تومان)</label><input id="ledgerAmount" type="text" inputmode="numeric" autocomplete="off" placeholder="۲۵۰۰۰۰۰" required></div>
+   <div><label for="ledgerDueDate">سررسید (اختیاری)</label><input id="ledgerDueDate" type="text" inputmode="numeric" autocomplete="off" placeholder="1405/12/10" maxlength="10"></div>
+  </div>
+  <label for="ledgerNote">توضیحات (اختیاری)</label><textarea id="ledgerNote" maxlength="300" placeholder="توضیحات تکمیلی"></textarea>
+  <button class="primary" id="ledgerSaveBtn" type="submit">＋ ثبت بدهی</button>
+  <button class="secondary hidden" type="button" id="ledgerCancelEdit" style="width:100%;margin-top:8px">لغو ویرایش</button>
+ </form>
+ <div class="muted" style="margin-top:16px">فهرست این حساب</div>
+ <div id="ledgerList"></div>
 </section>
 
 <section class="panel">
@@ -143,6 +175,7 @@ const KEY = 'daftar-tankhah-v1';
 const OPENING_KEY = 'daftar-tankhah-opening';
 const WRITER_TOKEN_KEY = 'daftar-tankhah-writer-token-v1';
 const CLOUD_SYNC_KEY = 'daftar-tankhah-cloud-migrated-v1';
+const LEDGER_META_PREFIX = '__DAFTAR_TANKHAH_LEDGER_V1__:';
 const API_URL = 'https://spxligorgowqeajvlonl.supabase.co/functions/v1/tankhah-api';
 const DAY_MS = 24 * 60 * 60 * 1000;
 const jalaliFormatter = new Intl.DateTimeFormat('en-US-u-ca-persian-nu-latn', {
@@ -156,6 +189,8 @@ let openingBalance = 0;
 let storageWarning = false;
 let cloudReady = false;
 let cloudBusy = false;
+let activeLedger = 'payable';
+let ledgerEditing = null;
 
 function normalizeDigits(value) {
   return String(value ?? '')
@@ -242,6 +277,54 @@ function isValidIsoDate(value) {
   return /^\d{4}-\d{2}-\d{2}$/.test(String(value || '')) && Boolean(toJalaliKey(value));
 }
 
+function parseLedgerMeta(rawNotes) {
+  const raw = String(rawNotes || '');
+  if (!raw.startsWith(LEDGER_META_PREFIX)) return null;
+  try {
+    const meta = JSON.parse(raw.slice(LEDGER_META_PREFIX.length));
+    if (!meta || !['payable', 'receivable'].includes(meta.ledgerType)) return null;
+    const amount = Number(meta.settledAmount || 0);
+    return {
+      ledgerType: meta.ledgerType,
+      party: String(meta.party || ''),
+      dueDate: isValidIsoDate(meta.dueDate) ? meta.dueDate : '',
+      settledAmount: Number.isSafeInteger(amount) && amount >= 0 ? amount : 0,
+      settledDate: isValidIsoDate(meta.settledDate) ? meta.settledDate : '',
+      note: String(meta.note || '')
+    };
+  } catch {
+    return null;
+  }
+}
+
+function ledgerMetaToNotes(item) {
+  if (!item.ledgerType) return item.note || '';
+  return LEDGER_META_PREFIX + JSON.stringify({
+    ledgerType: item.ledgerType,
+    party: item.party || '',
+    dueDate: item.dueDate || '',
+    settledAmount: Number(item.settledAmount || 0),
+    settledDate: item.settledDate || '',
+    note: item.note || ''
+  });
+}
+
+function isLedgerItem(item) {
+  return item && ['payable', 'receivable'].includes(item.ledgerType);
+}
+
+function cashItems(source = items) {
+  return source.filter(item => !isLedgerItem(item));
+}
+
+function ledgerItems(type = '') {
+  return items.filter(item => isLedgerItem(item) && (!type || item.ledgerType === type));
+}
+
+function ledgerRemaining(item) {
+  return Math.max(0, Number(item.amount || 0) - Number(item.settledAmount || 0));
+}
+
 function readItems() {
   try {
     const raw = JSON.parse(localStorage.getItem(KEY) || '[]');
@@ -259,13 +342,29 @@ function readItems() {
       if (!date || !Number.isSafeInteger(amount) || amount < 1 || !desc) { storageWarning = true; continue; }
       const id = Number.isSafeInteger(Number(value.id)) ? Number(value.id) : newId();
       lastId = Math.max(lastId, id);
+      const storedNote = String(value.note || '');
+      const ledgerMeta = parseLedgerMeta(storedNote) || (['payable', 'receivable'].includes(value.ledgerType) ? {
+        ledgerType: value.ledgerType,
+        party: String(value.party || ''),
+        dueDate: isValidIsoDate(value.dueDate) ? value.dueDate : '',
+        settledAmount: Number.isSafeInteger(Number(value.settledAmount || 0)) ? Math.max(0, Number(value.settledAmount || 0)) : 0,
+        settledDate: isValidIsoDate(value.settledDate) ? value.settledDate : '',
+        note: storedNote
+      } : null);
       normalized.push({
         id,
         type: value.type === 'income' ? 'income' : 'expense',
         date,
         desc,
         amount,
-        note: String(value.note || '')
+        note: ledgerMeta ? ledgerMeta.note : storedNote,
+        ...(ledgerMeta ? {
+          ledgerType: ledgerMeta.ledgerType,
+          party: ledgerMeta.party,
+          dueDate: ledgerMeta.dueDate,
+          settledAmount: ledgerMeta.settledAmount,
+          settledDate: ledgerMeta.settledDate
+        } : {})
       });
     }
     return normalized;
@@ -296,7 +395,7 @@ function transactionToCloud(item) {
     amount: item.amount,
     description: item.desc,
     transaction_date: item.date,
-    notes: item.note || ''
+    notes: ledgerMetaToNotes(item)
   };
 }
 
@@ -307,13 +406,22 @@ function transactionFromCloud(row) {
   const desc = String(row.description || '').trim();
   if (!Number.isSafeInteger(id) || !Number.isSafeInteger(amount) || amount < 1 ||
       !isValidIsoDate(date) || !desc) return null;
+  const storedNote = String(row.notes || '');
+  const ledgerMeta = parseLedgerMeta(storedNote);
   return {
     id,
     type: row.type === 'income' ? 'income' : 'expense',
     date,
     desc,
     amount,
-    note: String(row.notes || '')
+    note: ledgerMeta ? ledgerMeta.note : storedNote,
+    ...(ledgerMeta ? {
+      ledgerType: ledgerMeta.ledgerType,
+      party: ledgerMeta.party,
+      dueDate: ledgerMeta.dueDate,
+      settledAmount: ledgerMeta.settledAmount,
+      settledDate: ledgerMeta.settledDate
+    } : {})
   };
 }
 
@@ -373,9 +481,7 @@ async function saveItems(nextItems) {
     // فقط تراکنش‌های تازه یا تغییرکرده را به سرور می‌فرستیم.
     for (const item of nextItems) {
       const oldItem = oldById.get(item.id);
-      if (!oldItem || oldItem.type !== item.type || oldItem.date !== item.date ||
-          oldItem.desc !== item.desc || oldItem.amount !== item.amount ||
-          (oldItem.note || '') !== (item.note || '')) {
+      if (!oldItem || JSON.stringify(transactionToCloud(oldItem)) !== JSON.stringify(transactionToCloud(item))) {
         await cloudRequest('POST', token, {
           action: 'upsert',
           transaction: transactionToCloud(item)
@@ -500,23 +606,23 @@ function getRange() {
   if (fromText && !fromIso) return { ok: false, error: 'تاریخ شروع معتبر نیست. نمونه درست: 1405/11/01' };
   if (toText && !toIso) return { ok: false, error: 'تاریخ پایان معتبر نیست. نمونه درست: 1405/11/30' };
   if (fromIso && toIso && fromIso > toIso) return { ok: false, error: 'تاریخ شروع نباید بعد از تاریخ پایان باشد.' };
-  const latestItemDate = items.reduce((latest, item) => item.date > latest ? item.date : latest, todayIso());
+  const latestItemDate = cashItems().reduce((latest, item) => item.date > latest ? item.date : latest, todayIso());
   const endIso = toIso || (fromIso && fromIso > latestItemDate ? fromIso : latestItemDate);
   return { ok: true, fromIso, toIso, endIso };
 }
 
 function filtered(range) {
-  return items.filter(item => (!range.fromIso || item.date >= range.fromIso) && (!range.toIso || item.date <= range.toIso))
+  return cashItems().filter(item => (!range.fromIso || item.date >= range.fromIso) && (!range.toIso || item.date <= range.toIso))
     .sort((a, b) => b.date.localeCompare(a.date) || b.id - a.id);
 }
 
 function balanceAt(date) {
-  return openingBalance + items.filter(item => item.date <= date)
+  return openingBalance + cashItems().filter(item => item.date <= date)
     .reduce((balance, item) => balance + (item.type === 'income' ? item.amount : -item.amount), 0);
 }
 
 function balanceBefore(date) {
-  return openingBalance + items.filter(item => item.date < date)
+  return openingBalance + cashItems().filter(item => item.date < date)
     .reduce((balance, item) => balance + (item.type === 'income' ? item.amount : -item.amount), 0);
 }
 
@@ -552,11 +658,19 @@ function renderGrouped(data) {
 }
 
 function render() {
-  const allIncome = sum(items, 'income');
-  const allExpense = sum(items, 'expense');
+  const cash = cashItems();
+  const allIncome = sum(cash, 'income');
+  const allExpense = sum(cash, 'expense');
   $('totalIncome').textContent = money(allIncome);
   $('totalExpense').textContent = money(allExpense);
   $('currentBalance').textContent = money(openingBalance + allIncome - allExpense);
+  const payableOutstanding = ledgerItems('payable').reduce((total, item) => total + ledgerRemaining(item), 0);
+  const receivableOutstanding = ledgerItems('receivable').reduce((total, item) => total + ledgerRemaining(item), 0);
+  $('payableBalance').textContent = money(payableOutstanding);
+  $('receivableBalance').textContent = money(receivableOutstanding);
+  $('ledgerPayableTotal').textContent = money(payableOutstanding);
+  $('ledgerReceivableTotal').textContent = money(receivableOutstanding);
+  renderLedgerList();
 
   const range = getRange();
   if (!range.ok) {
@@ -584,6 +698,96 @@ function render() {
       ${item.note ? `<div class="muted" style="margin-top:6px">${escapeHtml(item.note).replace(/\n/g, '<br>')}</div>` : ''}
       <div class="actions"><button class="secondary" type="button" data-action="edit" data-id="${item.id}">ویرایش</button><button class="danger" type="button" data-action="delete" data-id="${item.id}">حذف</button></div>
     </div>`).join('') : '<div class="empty">هنوز تراکنشی در این بازه ثبت نشده است.</div>';
+}
+
+function setLedgerType(type) {
+  activeLedger = type;
+  $('payableTab').classList.toggle('active', type === 'payable');
+  $('receivableTab').classList.toggle('active', type === 'receivable');
+  $('ledgerFormTitle').textContent = type === 'payable' ? 'ثبت بدهی جدید' : 'ثبت طلب جدید';
+  $('ledgerSaveBtn').textContent = ledgerEditing !== null ? 'ذخیره تغییرات' : (type === 'payable' ? '＋ ثبت بدهی' : '＋ ثبت طلب');
+  $('ledgerParty').placeholder = type === 'payable' ? 'مثلاً فروشگاه مصالح' : 'مثلاً شخص یا شرکتی که بدهکار است';
+  $('ledgerDesc').placeholder = type === 'payable' ? 'مثلاً خرید نسیه مصالح' : 'مثلاً طلب بابت خدمات';
+  renderLedgerList();
+}
+
+function resetLedgerForm() {
+  ledgerEditing = null;
+  $('ledgerForm').reset();
+  $('ledgerDate').value = todayJalali();
+  $('ledgerSaveBtn').textContent = activeLedger === 'payable' ? '＋ ثبت بدهی' : '＋ ثبت طلب';
+  $('ledgerCancelEdit').classList.add('hidden');
+  $('ledgerFormTitle').textContent = activeLedger === 'payable' ? 'ثبت بدهی جدید' : 'ثبت طلب جدید';
+}
+
+function renderLedgerList() {
+  const rows = ledgerItems(activeLedger).slice().sort((a, b) =>
+    (ledgerRemaining(b) > 0) - (ledgerRemaining(a) > 0) || b.date.localeCompare(a.date) || b.id - a.id
+  );
+  $('ledgerList').innerHTML = rows.length ? rows.map(item => {
+    const remaining = ledgerRemaining(item);
+    const settled = remaining === 0;
+    const kindLabel = activeLedger === 'payable' ? 'بدهی به' : 'طلب از';
+    const settleLabel = activeLedger === 'payable' ? 'ثبت پرداخت' : 'ثبت دریافت';
+    const dueLabel = item.dueDate ? `سررسید: ${dateFa(item.dueDate)}` : 'بدون سررسید';
+    return `<div class="ledger-item">
+      <div class="ledger-meta">
+       <div><b>${escapeHtml(item.desc)}</b><div class="muted">${kindLabel} ${escapeHtml(item.party)} · ثبت ${dateFa(item.date)}</div><div class="muted">${dueLabel}</div></div>
+       <div class="ledger-amount ${settled ? 'ledger-paid' : 'ledger-open'}">${money(remaining)}</div>
+      </div>
+      <div class="ledger-summary">
+       <div class="mini"><small>مبلغ کل</small><b>${money(item.amount)}</b></div>
+       <div class="mini"><small>تسویه‌شده</small><b>${money(item.settledAmount || 0)}</b></div>
+      </div>
+      <div class="muted" style="margin-top:7px">${settled ? 'تسویه کامل شده' : 'باقی‌مانده: ' + money(remaining)}${item.settledDate ? ' · آخرین تسویه: ' + dateFa(item.settledDate) : ''}</div>
+      ${item.note ? `<div class="muted" style="margin-top:5px">${escapeHtml(item.note).replace(/\n/g, '<br>')}</div>` : ''}
+      <div class="ledger-actions">
+       ${settled ? '<button class="secondary" type="button" disabled>تسویه کامل</button>' : `<button class="secondary" type="button" data-ledger-action="settle" data-id="${item.id}">${settleLabel}</button>`}
+       <button class="blue" type="button" data-ledger-action="edit" data-id="${item.id}">ویرایش</button>
+       <button class="danger" type="button" data-ledger-action="delete" data-id="${item.id}">حذف</button>
+      </div>
+    </div>`;
+  }).join('') : '<div class="empty">هنوز موردی در این حساب ثبت نشده است.</div>';
+}
+
+async function settleLedgerItem(id) {
+  const item = items.find(entry => entry.id === id && isLedgerItem(entry));
+  if (!item) return;
+  const remaining = ledgerRemaining(item);
+  if (remaining <= 0) return;
+  const amountText = prompt(`مبلغ ${activeLedger === 'payable' ? 'پرداخت' : 'دریافت'} (تومان) را وارد کنید.
+باقی‌مانده: ${money(remaining)}`, String(remaining));
+  if (amountText === null) return;
+  const amount = parseAmount(amountText);
+  if (amount === null || amount < 1 || amount > remaining) {
+    alert('مبلغ تسویه باید عددی صحیح و بیشتر از صفر و حداکثر برابر با مانده باشد.');
+    return;
+  }
+  const dateText = prompt('تاریخ تسویه شمسی را وارد کنید:', todayJalali());
+  if (dateText === null) return;
+  const date = parseJalaliInput(dateText);
+  if (!date) {
+    alert('تاریخ تسویه معتبر نیست. نمونه: 1405/11/30');
+    return;
+  }
+  const updated = {
+    ...item,
+    settledAmount: Number(item.settledAmount || 0) + amount,
+    settledDate: date
+  };
+  const cashTransaction = {
+    id: newId(),
+    type: item.ledgerType === 'payable' ? 'expense' : 'income',
+    date,
+    desc: `${item.ledgerType === 'payable' ? 'تسویه بدهی' : 'وصول طلب'}: ${item.party}`,
+    amount,
+    note: `${item.desc} · تسویه حساب ${item.ledgerType === 'payable' ? 'پرداختنی' : 'دریافتنی'} · شناسه ${item.id}`
+  };
+  const nextItems = items.map(entry => entry.id === id ? updated : entry).concat(cashTransaction);
+  if (await saveItems(nextItems)) {
+    render();
+    alert('تسویه ثبت شد و مبلغ آن در دفتر تنخواه نیز درج شد.');
+  }
 }
 
 function reportDataOrAlert() {
@@ -949,12 +1153,82 @@ try {
 
 $('openingBalance').value = String(openingBalance);
 $('date').value = todayJalali();
+$('ledgerDate').value = todayJalali();
 $('from').value = '';
 $('to').value = '';
 setType('expense');
+setLedgerType('payable');
 
 $('expenseTab').addEventListener('click', () => setType('expense'));
 $('incomeTab').addEventListener('click', () => setType('income'));
+
+$('payableTab').addEventListener('click', () => { resetLedgerForm(); setLedgerType('payable'); });
+$('receivableTab').addEventListener('click', () => { resetLedgerForm(); setLedgerType('receivable'); });
+$('ledgerCancelEdit').addEventListener('click', resetLedgerForm);
+$('ledgerForm').addEventListener('submit', async event => {
+  event.preventDefault();
+  const date = parseJalaliInput($('ledgerDate').value.trim());
+  const dueText = $('ledgerDueDate').value.trim();
+  const dueDate = dueText ? parseJalaliInput(dueText) : '';
+  const party = $('ledgerParty').value.trim();
+  const desc = $('ledgerDesc').value.trim();
+  const amount = parseAmount($('ledgerAmount').value);
+  if (!date) { alert('تاریخ ثبت معتبر نیست. نمونه: 1405/11/30'); $('ledgerDate').focus(); return; }
+  if (dueText && !dueDate) { alert('تاریخ سررسید معتبر نیست. نمونه: 1405/12/10'); $('ledgerDueDate').focus(); return; }
+  if (!party || !desc) { alert('نام شخص/شرکت و شرح را وارد کنید.'); return; }
+  if (amount === null || amount < 1) { alert('مبلغ باید عددی صحیح و بیشتر از صفر باشد.'); $('ledgerAmount').focus(); return; }
+  const existing = ledgerEditing === null ? null : items.find(item => item.id === ledgerEditing);
+  if (existing && amount < Number(existing.settledAmount || 0)) {
+    alert('مبلغ کل نمی‌تواند از مبلغ تسویه‌شده کمتر باشد.'); return;
+  }
+  const record = {
+    id: ledgerEditing !== null ? ledgerEditing : newId(),
+    type: activeLedger === 'payable' ? 'expense' : 'income',
+    ledgerType: activeLedger,
+    date, desc, amount, party, dueDate,
+    settledAmount: Number(existing?.settledAmount || 0),
+    settledDate: existing?.settledDate || '',
+    note: $('ledgerNote').value.trim()
+  };
+  const nextItems = ledgerEditing !== null
+    ? items.map(item => item.id === ledgerEditing ? record : item)
+    : [...items, record];
+  if (await saveItems(nextItems)) { resetLedgerForm(); render(); }
+});
+
+$('ledgerList').addEventListener('click', async event => {
+  const button = event.target.closest('button[data-ledger-action]');
+  if (!button) return;
+  const id = Number(button.dataset.id);
+  const action = button.dataset.ledgerAction;
+  const item = items.find(entry => entry.id === id && isLedgerItem(entry));
+  if (!item) return;
+  if (action === 'settle') {
+    await settleLedgerItem(id);
+  } else if (action === 'edit') {
+    ledgerEditing = id;
+    setLedgerType(item.ledgerType);
+    $('ledgerDate').value = dateFa(item.date);
+    $('ledgerParty').value = item.party || '';
+    $('ledgerDesc').value = item.desc;
+    $('ledgerAmount').value = String(item.amount);
+    $('ledgerDueDate').value = item.dueDate ? dateFa(item.dueDate) : '';
+    $('ledgerNote').value = item.note || '';
+    $('ledgerFormTitle').textContent = item.ledgerType === 'payable' ? 'ویرایش بدهی' : 'ویرایش طلب';
+    $('ledgerSaveBtn').textContent = 'ذخیره تغییرات';
+    $('ledgerCancelEdit').classList.remove('hidden');
+    $('ledgerForm').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  } else if (action === 'delete') {
+    if (Number(item.settledAmount || 0) > 0) {
+      alert('این مورد تسویه ثبت‌شده دارد و برای جلوگیری از به‌هم‌خوردن سوابق مالی قابل حذف نیست.');
+      return;
+    }
+    if (confirm('این مورد از حساب حذف شود؟')) {
+      const nextItems = items.filter(entry => entry.id !== id);
+      if (await saveItems(nextItems)) render();
+    }
+  }
+});
 
 $('transactionForm').addEventListener('submit', async event => {
   event.preventDefault();
